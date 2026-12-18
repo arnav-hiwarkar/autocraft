@@ -17,6 +17,20 @@ export const FULL_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /** A deploy that is refused before anything is pushed; the message says why. */
 export class DeployRefused extends Error {}
+/** git refused or failed the push itself, after `onPush` ran. */
+export class PushRefused extends DeployRefused {}
+
+/**
+ * An ssh remote: `ssh://[user@]host[:port]/path` or `[user@]host:path`. Only such a remote can deploy. The push runs inside the
+ * dashboard (MCP is served there), whose systemd unit keeps `<root>/repo.git` and `<root>/releases` read-only and sets
+ * NoNewPrivileges, and the post-receive hook of a local repository would inherit that sandbox: it could neither write the
+ * pushed objects, nor check out a release, nor restart the units. Through ssh the hook runs in the remote's own session.
+ */
+export function isSshRemote(remote: string): boolean {
+  if (remote.startsWith("-")) return false;
+  if (remote.startsWith("ssh://")) return remote.length > "ssh://".length;
+  return /^(?:[\w.-]+@)?[\w.-]+:(?![:/])[^\s]/.test(remote);
+}
 
 /** The production remote, a path or URL of the bare repo: AUTOCRAFT_DEPLOY_REMOTE. Null when unset or blank. */
 export function deployRemote(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -30,9 +44,12 @@ export async function knownMainHead(db: Db): Promise<string | null> {
 
 /**
  * Pushes `commit` (default: main's last accepted head) to `remote`'s main. Explicit commits must be on the first-parent
- * history of that accepted head. Returns the commit pushed, or throws DeployRefused if eligibility cannot be proved.
+ * history of that accepted head. Returns the commit pushed, or throws DeployRefused if eligibility cannot be proved (PushRefused
+ * when git itself refused). `onPush` runs right before the push: the push returns only when the remote's hook has ended, and the
+ * hook restarts the dashboard, the process waiting here, so whatever must be recorded about a deploy is recorded before.
  */
-export async function pushDeploy(db: Db, commit: string | null, remote: string): Promise<string> {
+export async function pushDeploy(db: Db, commit: string | null, remote: string, onPush?: (sha: string) => Promise<void>): Promise<string> {
+  if (!isSshRemote(remote)) throw new DeployRefused("the deploy remote must be an ssh remote (ssh://host/path or user@host:path): a path on this host is read-only for the dashboard, which runs the push, and its hook could not build or restart anything from there");
   const accepted = await knownMainHead(db);
   if (!accepted || !FULL_COMMIT.test(accepted)) throw new DeployRefused("the service does not know an accepted main commit yet");
   const sha = commit ?? accepted;
@@ -50,10 +67,9 @@ export async function pushDeploy(db: Db, commit: string | null, remote: string):
       && (await git.git(["rev-parse", "--verify", `${accepted}~${steps}`])).stdout.trim() === sha;
     if (!onMain) throw new DeployRefused("the requested commit is not on accepted main history");
   }
-  // The remote is the operator's own production bare repo, often a path on this host: HARDENING forbids the file transport for
-  // fetches of untrusted URLs, so it is allowed for this one push. No `+` in the refspec: git refuses a push that is not a
-  // fast-forward, so nothing is ever forced.
-  const r = await git.git(["-c", "protocol.file.allow=always", "push", "--quiet", remote, `${sha}:refs/heads/${DEPLOY_BRANCH}`]);
-  if (r.code !== 0) throw new DeployRefused(`the push of ${sha} was refused: ${failReason(r)}`);
+  // No `+` in the refspec: git refuses a push that is not a fast-forward, so nothing is ever forced.
+  await onPush?.(sha);
+  const r = await git.git(["push", "--quiet", remote, `${sha}:refs/heads/${DEPLOY_BRANCH}`]);
+  if (r.code !== 0) throw new PushRefused(`the push of ${sha} was refused: ${failReason(r)}`);
   return sha;
 }

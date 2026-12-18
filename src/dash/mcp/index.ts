@@ -38,7 +38,7 @@ import * as aw from "../../build/agent-workspaces.ts";
 import { agentBuildQueue, agentBuildQueueText } from "../../build/agent-build-slots.ts";
 import { LIVE_STATES } from "../../build/workspaces.ts";
 import { audit } from "../audit.ts";
-import { DEPLOY_BRANCH, DEPLOY_REPO, DeployRefused, deployRemote, FULL_COMMIT, pushDeploy } from "../../deploy/push.ts";
+import { DEPLOY_BRANCH, DEPLOY_REPO, DeployRefused, deployRemote, FULL_COMMIT, PushRefused, pushDeploy } from "../../deploy/push.ts";
 import { listHelpers } from "../../remote/helpers.ts";
 import { isTier, TIERS } from "../../remote/mode.ts";
 import { HEARTBEAT_S, STEER_TEXT_MAX, toolContent, type HarnessId, type Tier } from "../../remote/protocol.ts";
@@ -720,7 +720,7 @@ export const DISCORD_TOOLS = [
 export const DEPLOY_TOOLS = [
   {
     name: "deploy",
-    description: "Operators only. Deploys a commit of AutoCraft's own repository: pushes it to main of the production bare repo (AUTOCRAFT_DEPLOY_REMOTE), whose post-receive hook builds it and restarts the service. Explicit commits must be on the first-parent history of main's last accepted head, which is also the default. When no remote is configured, it is refused and nothing changes. A push never forces: git refuses a commit that is not ahead of production's main. Reports the commit pushed; the build and restart run after the push. Audited, with via mcp.",
+    description: "Operators only. Deploys a commit of AutoCraft's own repository: pushes it to main of the production bare repo (AUTOCRAFT_DEPLOY_REMOTE, which must be an ssh remote: a path on this host is read-only for the dashboard), whose post-receive hook builds it and restarts the service. Explicit commits must be on the first-parent history of main's last accepted head, which is also the default. When no remote is configured, it is refused and nothing changes. A push never forces: git refuses a commit that is not ahead of production's main. The push returns only when the hook has ended, and the hook restarts the dashboard that serves this call, so the reply may never arrive: the audit row (deploy-push, with via mcp) is written before the push, and a deploy that arrived shows as the new release running.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {
@@ -2280,7 +2280,7 @@ async function setDiscordRunnerRoles(env: McpEnv, raw: unknown): Promise<ToolRes
   return { text: names.length ? `Roles that allow connecting a Task Runner in ${guildId}: ${names.join(", ")}.` : `No role allows connecting a Task Runner in ${guildId}: nobody there can connect one.` };
 }
 
-/** deploy: pushes the commit to the production remote (src/deploy/push.ts); operators only, audited with via mcp on success. */
+/** deploy: pushes the commit to the production remote (src/deploy/push.ts); operators only, audited with via mcp before the push. */
 async function deployTool(env: McpEnv, raw: unknown): Promise<ToolResult> {
   requireCommands(env);
   const o = objectArgs(raw, ["commit"]);
@@ -2289,14 +2289,20 @@ async function deployTool(env: McpEnv, raw: unknown): Promise<ToolResult> {
   if (user.role !== "operator") throw new HttpError(403, "only operators deploy");
   const remote = deployRemote();
   if (!remote) return { text: "Not deployed: no deploy remote is configured (AUTOCRAFT_DEPLOY_REMOTE). Nothing was pushed.", isError: true };
+  // The push returns only when the remote's hook has ended, and the hook restarts this dashboard: the process that waits here
+  // may be gone before the push returns. So the row is written before the push; a push git refuses adds a second row.
+  let pushing: string | undefined;
   let sha: string;
   try {
-    sha = await pushDeploy(env.db, typeof o.commit === "string" ? o.commit : null, remote);
+    sha = await pushDeploy(env.db, typeof o.commit === "string" ? o.commit : null, remote, async (s) => {
+      pushing = s;
+      await audit(env.db, user.login, "deploy-push", DEPLOY_REPO, { commit: s, branch: DEPLOY_BRANCH, via: "mcp" });
+    });
   } catch (e) {
+    if (e instanceof PushRefused && pushing) await audit(env.db, user.login, "deploy-push-refused", DEPLOY_REPO, { commit: pushing, branch: DEPLOY_BRANCH, via: "mcp" });
     if (e instanceof DeployRefused) return { text: `Not deployed: ${e.message}. Nothing was pushed.`, isError: true };
     throw e;
   }
-  await audit(env.db, user.login, "deploy-push", DEPLOY_REPO, { commit: sha, branch: DEPLOY_BRANCH, via: "mcp" });
   return { text: `Pushed ${sha} to ${DEPLOY_BRANCH} on the production remote. Its post-receive hook builds it and restarts the service; a failed build leaves the previous release running.` };
 }
 
