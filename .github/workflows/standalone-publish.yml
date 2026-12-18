@@ -68,7 +68,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: storytold/craft-common-actions/.github/workflows/docker-build.yml@0bef64f155fcea81edbd9542381777358bfbdcf4
+    uses: storytold/craft-common-actions/.github/workflows/docker-build.yml@ab33d09eb84e3925c847087eb9a1cfb592f94da3
     secrets:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
