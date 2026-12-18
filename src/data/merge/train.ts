@@ -88,6 +88,13 @@ export async function loadTrain(db: Db, repo: string): Promise<Train> {
   return { repo, main, cars: stacked(rows.map(toCar)) };
 }
 
+/** The default branch head the train last accepted for the repo (`merge_repo_state.main_sha`), or null when none is known. 1 statement. */
+export async function loadAcceptedMainSha(db: Db, repo: string): Promise<string | null> {
+  const q = queryDb(db);
+  const row = await q.get(q.k.selectFrom("merge_repo_state").select("main_sha").where("repo", "=", repo));
+  return row?.main_sha ?? null;
+}
+
 /** Cars by id, in any state. 1 statement. */
 export async function loadCars(db: Db, ids: readonly number[]): Promise<Map<number, Car>> {
   if (!ids.length) return new Map();
