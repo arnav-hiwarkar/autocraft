@@ -38,6 +38,7 @@ import * as aw from "../../build/agent-workspaces.ts";
 import { agentBuildQueue, agentBuildQueueText } from "../../build/agent-build-slots.ts";
 import { LIVE_STATES } from "../../build/workspaces.ts";
 import { audit } from "../audit.ts";
+import { DEPLOY_BRANCH, DEPLOY_REPO, DeployRefused, deployRemote, FULL_COMMIT, pushDeploy } from "../../deploy/push.ts";
 import { listHelpers } from "../../remote/helpers.ts";
 import { isTier, TIERS } from "../../remote/mode.ts";
 import { HEARTBEAT_S, STEER_TEXT_MAX, toolContent, type HarnessId, type Tier } from "../../remote/protocol.ts";
@@ -712,6 +713,21 @@ export const DISCORD_TOOLS = [
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+] as const;
+
+/** Offered to operators only: the deploy of AutoCraft's own commit (src/deploy/push.ts). */
+export const DEPLOY_TOOLS = [
+  {
+    name: "deploy",
+    description: "Operators only. Deploys a commit of AutoCraft's own repository: pushes it to main of the production bare repo (AUTOCRAFT_DEPLOY_REMOTE), whose post-receive hook builds it and restarts the service. Without commit, the commit is main's head the service knows (the merge train's last accepted head). When no remote is configured, it is refused and nothing changes. A push never forces: git refuses a commit that is not ahead of production's main. Reports the commit pushed; the build and restart run after the push. Audited, with via mcp.",
+    inputSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        commit: { type: "string", description: "The full commit id to deploy: 40 lowercase hex digits (64 for SHA-256 repositories). Left out, main's head the service knows." },
+      },
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ] as const;
 
@@ -2264,6 +2280,26 @@ async function setDiscordRunnerRoles(env: McpEnv, raw: unknown): Promise<ToolRes
   return { text: names.length ? `Roles that allow connecting a Task Runner in ${guildId}: ${names.join(", ")}.` : `No role allows connecting a Task Runner in ${guildId}: nobody there can connect one.` };
 }
 
+/** deploy: pushes the commit to the production remote (src/deploy/push.ts); operators only, audited with via mcp on success. */
+async function deployTool(env: McpEnv, raw: unknown): Promise<ToolResult> {
+  requireCommands(env);
+  const o = objectArgs(raw, ["commit"]);
+  if (o.commit !== undefined && (typeof o.commit !== "string" || !FULL_COMMIT.test(o.commit))) throw new BadArgs(`commit must be a full commit id: 40 lowercase hex digits (64 for SHA-256)`);
+  const user = await env.user(true);
+  if (user.role !== "operator") throw new HttpError(403, "only operators deploy");
+  const remote = deployRemote();
+  if (!remote) return { text: "Not deployed: no deploy remote is configured (AUTOCRAFT_DEPLOY_REMOTE). Nothing was pushed.", isError: true };
+  let sha: string;
+  try {
+    sha = await pushDeploy(env.db, typeof o.commit === "string" ? o.commit : null, remote);
+  } catch (e) {
+    if (e instanceof DeployRefused) return { text: `Not deployed: ${e.message}. Nothing was pushed.`, isError: true };
+    throw e;
+  }
+  await audit(env.db, user.login, "deploy-push", DEPLOY_REPO, { commit: sha, branch: DEPLOY_BRANCH, via: "mcp" });
+  return { text: `Pushed ${sha} to ${DEPLOY_BRANCH} on the production remote. Its post-receive hook builds it and restarts the service; a failed build leaves the previous release running.` };
+}
+
 /** check_prompt: POST /api/prompts/:id/check, or POST /api/repos/:repo/guidance/check with repo. */
 async function checkPromptTool(env: McpEnv, raw: unknown): Promise<ToolResult> {
   const a = args(raw, { id: "id", repo: "repo", body: "body", note: "text", base_rev: "count" }, ["id", "body"]);
@@ -2352,6 +2388,7 @@ async function callTool(env: McpEnv, name: unknown, raw: unknown): Promise<ToolR
       case "set_agent_limits": return await setAgentLimitsTool(env, raw);
       case "set_discord_channel": return await setDiscordChannel(env, raw);
       case "set_discord_runner_roles": return await setDiscordRunnerRoles(env, raw);
+      case "deploy": return await deployTool(env, raw);
       default: {
         const tool = typeof name === "string" ? aw.toolOf(name) : null;
         if (tool) return await workspaceToolCall(env, tool, raw);
@@ -2419,7 +2456,7 @@ export const external = (msg: Msg): boolean => msg.method === "tools/call" && (m
 export type McpServerDef = { name: string; title: string; instructions?: string; tools: readonly unknown[]; call: (name: unknown, args: unknown) => Promise<ToolResult> };
 
 /** Destructive tools of tokens and Task Runners: listed and allowed only to a credential that sends commands, like the cancel and settings tools. */
-const NEEDS_COMMANDS: ReadonlySet<string> = new Set(["revoke_token", "revoke_runner", "rename_runner", "set_runner_settings", "set_agent_limits", "set_discord_channel", "set_discord_runner_roles"]);
+const NEEDS_COMMANDS: ReadonlySet<string> = new Set(["revoke_token", "revoke_runner", "rename_runner", "set_runner_settings", "set_agent_limits", "set_discord_channel", "set_discord_runner_roles", "deploy"]);
 
 /** The reply to one JSON-RPC message for `server` (initialize, ping, tools/list, tools/call), or null for a notification or a response. */
 export async function mcpReply(server: McpServerDef, msg: Msg): Promise<Reply | null> {
@@ -2450,7 +2487,7 @@ export async function mcpReply(server: McpServerDef, msg: Msg): Promise<Reply | 
 }
 
 /** Every tool the server may offer, whoever asks: the CLI maps each one or lists it as MCP-only (test/autocraft-cli-layout.test.ts). */
-const ALL_TOOLS = [...TOOLS, ...WORKFLOW_READ_TOOLS, ...WORKFLOW_COMMAND_TOOLS, ...REPO_CONTROL_TOOLS, ...MERGE_REPORT_TOOLS, ...WORK_READ_TOOLS, ...TOKEN_TOOLS, ...TOKEN_MAKE_TOOLS, ...RUNNER_TOOLS, ...RUN_TOOLS, ...MODEL_CALL_TOOLS, ...MODEL_PICK_TOOLS, ...SETTINGS_TOOLS, ...PROMPT_READ_TOOLS, ...PROMPT_EDIT_TOOLS, ...WORKSPACE_TOOLS, ...ACCESS_LIMIT_TOOLS, ...DISCORD_TOOLS];
+const ALL_TOOLS = [...TOOLS, ...WORKFLOW_READ_TOOLS, ...WORKFLOW_COMMAND_TOOLS, ...REPO_CONTROL_TOOLS, ...MERGE_REPORT_TOOLS, ...WORK_READ_TOOLS, ...TOKEN_TOOLS, ...TOKEN_MAKE_TOOLS, ...RUNNER_TOOLS, ...RUN_TOOLS, ...MODEL_CALL_TOOLS, ...MODEL_PICK_TOOLS, ...SETTINGS_TOOLS, ...PROMPT_READ_TOOLS, ...PROMPT_EDIT_TOOLS, ...WORKSPACE_TOOLS, ...ACCESS_LIMIT_TOOLS, ...DISCORD_TOOLS, ...DEPLOY_TOOLS];
 export const ALL_TOOL_NAMES: readonly string[] = ALL_TOOLS.map((t) => t.name);
 /** The tools that write: their annotations say so. */
 const WRITE_TOOLS: ReadonlySet<string> = new Set(ALL_TOOLS.filter((t) => t.annotations.readOnlyHint === false).map((t) => t.name));
@@ -2503,6 +2540,6 @@ export async function handleMcp(env: McpEnv, msg: Msg): Promise<Reply | null> {
       + MODEL_CALL_INSTRUCTIONS + (steers ? MODEL_PICK_INSTRUCTIONS : "") + (workspaces ? WORKSPACE_INSTRUCTIONS : ""),
     tools: [...TOOLS, ...WORKFLOW_READ_TOOLS, ...(env.canAnswer && steers ? [...WORKFLOW_COMMAND_TOOLS, ...REPO_CONTROL_TOOLS] : []), ...(env.run ? RUN_TOOLS : []),
       ...MODEL_CALL_TOOLS, ...(steers ? [...MODEL_PICK_TOOLS, ...SETTINGS_TOOLS, ...MERGE_REPORT_TOOLS] : []), ...PROMPT_READ_TOOLS, ...(steers ? PROMPT_EDIT_TOOLS : []),
-      ...WORK_READ_TOOLS, ...TOKEN_TOOLS, ...(steers && env.credential === "connector" ? TOKEN_MAKE_TOOLS : []), ...RUNNER_TOOLS, ...(workspaces ? WORKSPACE_TOOLS : []), ...(role === "operator" ? [...ACCESS_LIMIT_TOOLS, ...DISCORD_TOOLS] : [])].filter((t) => !NEEDS_COMMANDS.has(t.name) || (env.canAnswer && steers)), call: (name, raw) => callTool(env, name, raw),
+      ...WORK_READ_TOOLS, ...TOKEN_TOOLS, ...(steers && env.credential === "connector" ? TOKEN_MAKE_TOOLS : []), ...RUNNER_TOOLS, ...(workspaces ? WORKSPACE_TOOLS : []), ...(role === "operator" ? [...ACCESS_LIMIT_TOOLS, ...DISCORD_TOOLS, ...DEPLOY_TOOLS] : [])].filter((t) => !NEEDS_COMMANDS.has(t.name) || (env.canAnswer && steers)), call: (name, raw) => callTool(env, name, raw),
   }, msg);
 }
