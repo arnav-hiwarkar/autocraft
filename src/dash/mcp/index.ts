@@ -720,11 +720,11 @@ export const DISCORD_TOOLS = [
 export const DEPLOY_TOOLS = [
   {
     name: "deploy",
-    description: "Operators only. Deploys a commit of AutoCraft's own repository: pushes it to main of the production bare repo (AUTOCRAFT_DEPLOY_REMOTE), whose post-receive hook builds it and restarts the service. Without commit, the commit is main's head the service knows (the merge train's last accepted head). When no remote is configured, it is refused and nothing changes. A push never forces: git refuses a commit that is not ahead of production's main. Reports the commit pushed; the build and restart run after the push. Audited, with via mcp.",
+    description: "Operators only. Deploys a commit of AutoCraft's own repository: pushes it to main of the production bare repo (AUTOCRAFT_DEPLOY_REMOTE), whose post-receive hook builds it and restarts the service. Explicit commits must be on the first-parent history of main's last accepted head, which is also the default. When no remote is configured, it is refused and nothing changes. A push never forces: git refuses a commit that is not ahead of production's main. Reports the commit pushed; the build and restart run after the push. Audited, with via mcp.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {
-        commit: { type: "string", description: "The full commit id to deploy: 40 lowercase hex digits (64 for SHA-256 repositories). Left out, main's head the service knows." },
+        commit: { type: "string", description: "A full commit id on accepted main history: 40 lowercase hex digits (64 for SHA-256 repositories). Left out, main's last accepted head." },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

@@ -63,12 +63,17 @@ const env = (db: Db, login: string, role: Role): McpEnv => ({
 });
 const call = (e: McpEnv, args: unknown) => handleMcp(e, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "deploy", arguments: args } }) as Promise<{ result: { isError?: boolean; content: { text: string }[] } }>;
 const auditRows = (db: Db) => queryDb(db).all(queryDb(db).k.selectFrom("audit").select(["login", "target", "details"]).where("action", "=", "deploy-push"));
+const acceptMain = async (db: Db, sha: string) => {
+  const q = queryDb(db);
+  await q.run(q.k.insertInto("merge_repo_state").values({ repo: "autocraft", batch_size: 1, updated_at: new Date().toISOString(), main_sha: sha }));
+};
 
 test("deploy pushes the named commit to the production main, and audits it", async () => {
   const db = await scene();
   const { cache, prod } = repos("push");
   process.env.AUTOCRAFT_DEPLOY_REMOTE = prod;
   const sha = commit(cache, "release");
+  await acceptMain(db, commit(cache, "accepted tip", sha));
   const r = await call(env(db, "olive", "operator"), { commit: sha });
   assert.equal(r.result.isError, undefined, r.result.content[0]?.text);
   assert.equal(git(prod, "rev-parse", "refs/heads/main"), sha);
@@ -107,10 +112,11 @@ test("deploy never forces: a commit that is not ahead of production's main is re
   const db = await scene();
   const { cache, prod } = repos("no-force");
   process.env.AUTOCRAFT_DEPLOY_REMOTE = prod;
-  const first = commit(cache, "first");
+  const older = commit(cache, "older accepted commit");
+  const first = commit(cache, "first deployed", older);
+  await acceptMain(db, first);
   assert.equal((await call(env(db, "olive", "operator"), { commit: first })).result.isError, undefined);
-  const unrelated = commit(cache, "unrelated");
-  const r = await call(env(db, "olive", "operator"), { commit: unrelated });
+  const r = await call(env(db, "olive", "operator"), { commit: older });
   assert.equal(r.result.isError, true);
   assert.match(r.result.content[0]!.text, /refused/);
   assert.equal(git(prod, "rev-parse", "refs/heads/main"), first);
@@ -122,11 +128,22 @@ test("deploy with no commit pushes main's head the service knows", async () => {
   const { cache, prod } = repos("default");
   process.env.AUTOCRAFT_DEPLOY_REMOTE = prod;
   const known = commit(cache, "known head");
-  const q = queryDb(db);
-  await q.run(q.k.insertInto("merge_repo_state").values({ repo: "autocraft", batch_size: 1, updated_at: new Date().toISOString(), main_sha: known }));
+  await acceptMain(db, known);
   const r = await call(env(db, "olive", "operator"), {});
   assert.equal(r.result.isError, undefined, r.result.content[0]?.text);
   assert.equal(git(prod, "rev-parse", "refs/heads/main"), known);
+});
+
+test("deploy waits until the service has an accepted main head", async () => {
+  const db = await scene();
+  const { cache, prod } = repos("unknown-main");
+  process.env.AUTOCRAFT_DEPLOY_REMOTE = prod;
+  const sha = commit(cache, "release candidate");
+  const r = await call(env(db, "olive", "operator"), { commit: sha });
+  assert.equal(r.result.isError, true);
+  assert.match(r.result.content[0]!.text, /accepted main commit/);
+  assert.equal((await auditRows(db)).length, 0);
+  assert.throws(() => git(prod, "rev-parse", "--verify", "refs/heads/main"));
 });
 
 test("deploy is refused to a maintainer, and pushes nothing", async () => {

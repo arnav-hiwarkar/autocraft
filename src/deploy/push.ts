@@ -31,17 +31,27 @@ export async function knownMainHead(db: Db): Promise<string | null> {
 }
 
 /**
- * Pushes `commit` (default: main's head the service knows) to `remote`'s main. The commit must be a full id already checked
- * by the caller; it is fetched into the local cache when the cache lacks it. Returns the commit pushed. Throws DeployRefused
- * when the service knows no main head, the commit is not in the repository, or git refuses the push.
+ * Pushes `commit` (default: main's last accepted head) to `remote`'s main. Explicit commits must be on the first-parent
+ * history of that accepted head. Returns the commit pushed, or throws DeployRefused if eligibility cannot be proved.
  */
 export async function pushDeploy(db: Db, commit: string | null, remote: string): Promise<string> {
-  const sha = commit ?? (await knownMainHead(db));
-  if (!sha) throw new DeployRefused("the service does not know main's head yet; give the commit to deploy");
+  const accepted = await knownMainHead(db);
+  if (!accepted || !FULL_COMMIT.test(accepted)) throw new DeployRefused("the service does not know an accepted main commit yet");
+  const sha = commit ?? accepted;
+  if (!FULL_COMMIT.test(sha)) throw new DeployRefused("the requested commit must be a full commit id");
   const owner = knownOwner(DEPLOY_REPO);
   if (!owner) throw new DeployRefused(`the service does not track ${DEPLOY_REPO}, so it cannot fetch its commits`);
   const git = new Git(exec, fixupDir(), DEPLOY_REPO);
-  if (!(await git.fetchCommit(owner, DEPLOY_REPO, sha))) throw new DeployRefused(`commit ${sha} is not in ${owner}/${DEPLOY_REPO}`);
+  if (!(await git.fetchCommit(owner, DEPLOY_REPO, accepted))) throw new DeployRefused("the accepted main commit is unavailable");
+  if (sha !== accepted) {
+    // Count back from the accepted tip, then resolve that first-parent position. Merely
+    // checking ancestry would include the second-parent history of merged PRs.
+    const distance = await git.git(["rev-list", "--first-parent", "--count", `${sha}..${accepted}`]);
+    const steps = distance.stdout.trim();
+    const onMain = distance.code === 0 && /^\d+$/.test(steps)
+      && (await git.git(["rev-parse", "--verify", `${accepted}~${steps}`])).stdout.trim() === sha;
+    if (!onMain) throw new DeployRefused("the requested commit is not on accepted main history");
+  }
   // The remote is the operator's own production bare repo, often a path on this host: HARDENING forbids the file transport for
   // fetches of untrusted URLs, so it is allowed for this one push. No `+` in the refspec: git refuses a push that is not a
   // fast-forward, so nothing is ever forced.
