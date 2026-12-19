@@ -42,7 +42,7 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
   const [form, setForm] = useState(false);
   const [label, setLabel] = useState("");
   const [answer, setAnswer] = useState(false);
-  const [expiresInDays, setExpiresInDays] = useState(14);
+  const [expiresInDays, setExpiresInDays] = useState(90);
   const [made, setMade] = useState<{ id: number; token: string } | null>(null);
   const url = `${location.origin}${data?.path ?? "/mcp"}`;
   const tokens = data?.tokens.filter((x) => x.kind === "connector") ?? [];
@@ -54,7 +54,7 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
     setForm(false);
     setLabel("");
     setAnswer(false);
-    setExpiresInDays(14);
+    setExpiresInDays(90);
   };
   const create = () =>
     void write.run("create", async () => {
@@ -90,13 +90,13 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
           <Input autoFocus value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} placeholder={t("Label, e.g. laptop")} aria-label={t("Token label")} className="min-w-[12rem] flex-1 sm:max-w-xs" />
           {staff && data?.answering && (
             <span className="flex items-center gap-2 text-sm text-ink/80">
-              <Switch on={answer} onChange={setAnswer} label={t(ANSWER)} />
+              <Switch on={answer} onChange={(on) => { setAnswer(on); setExpiresInDays((d) => (d === 14 || d === 90 ? (on ? 14 : 90) : d)); }} label={t(ANSWER)} />
               {t(ANSWER)}
             </span>
           )}
           <label className="flex items-center gap-2 text-sm text-ink/80">
             {t("Expires in")}
-            <Select aria-label={t("Token expiry")} value={expiresInDays} onChange={(e) => setExpiresInDays(Number(e.target.value))}>
+            <Select aria-label={t("Expires in")} value={expiresInDays} onChange={(e) => setExpiresInDays(Number(e.target.value))}>
               <option value={14}>{t("2 weeks")}</option>
               <option value={30}>{t("30 days")}</option>
               <option value={90}>{t("90 days")}</option>

@@ -269,7 +269,7 @@ Model work runs on the Task Runners of maintainers and operators, on their own s
 | Start, answer, approve a merge, weight, backlog, close, hold, resume, `do` | operator or maintainer, with write, maintain or admin permission on the repo on GitHub, under the app identity |
 | Ask the model about an item (`ask`, or a question in the item's chat) | operator, or a maintainer with write permission on the item's repo; it runs on an opted-in user's Interactive slot, else on their own Task Runner (see Requests run on an opted-in user's inference first) |
 | Make an MCP Connector token | operator or maintainer (audited); anyone lists and revokes their own |
-| Make an MCP Connector token that may send commands | operator or maintainer (audited); lasts 7 days |
+| Make an MCP Connector token that may send commands | operator or maintainer (audited); lasts 14 days by default, chosen up to 182 days |
 | Approve or deny a device login (CLI login or Task Runner); remove your own | operator or maintainer (audited; operator-only audit rows) |
 | Rename a Task Runner (Connect page, its row under Task Runners; 1 to 64 characters) | its owner, or an operator (audited as `runner-rename` with the old and new label; operator-only audit rows) |
 | Set a Task Runner's Max calls at once (Connect page, its row under Task Runners; 1 to 64) | its owner (audited as `max-calls` with the runner's id, the new and old value) |

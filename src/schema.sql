@@ -261,7 +261,7 @@ CREATE INDEX IF NOT EXISTS sessions_login ON sessions(login);
 -- `runner`: a Task Runner (/api/remote/*) that claims model calls in the user-local inference mode; the runner makes the
 -- credential itself and only its hash arrives here, through a device login (runner_logins).
 -- can_answer: the token may answer decisions and approve merges (an operator, or a maintainer where maintainers settle, opted it
--- in); a connector token that answers lasts 7 days, a runner keeps its sliding expiry.
+-- in); a connector token that answers lasts 14 days by default, chosen up to 182 days, a runner keeps its sliding expiry.
 -- can_agent: a runner credential may also use /mcp (its user ticked Agent access); connector tokens always may.
 CREATE TABLE IF NOT EXISTS mcp_tokens (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

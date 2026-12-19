@@ -194,7 +194,7 @@ function args(raw: unknown, spec: Record<string, Kind>, required: string[] = [])
       continue;
     }
     if (t === "limit" || t === "reserve" || t === "count") {
-      const [lo, hi] = t === "limit" ? [1, LIST_MAX] : t === "reserve" ? [0, MAX_RESERVE] : k === "max_calls" ? [1, MAX_CALLS_MAX] : [0, 1_000_000];
+      const [lo, hi] = t === "limit" ? [1, LIST_MAX] : t === "reserve" ? [0, MAX_RESERVE] : k === "max_calls" ? [1, MAX_CALLS_MAX] : k === "expires_in_days" ? [1, 182] : [0, 1_000_000];
       if (!Number.isInteger(v) || (v as number) < lo || (v as number) > hi) throw new BadArgs(`"${k}" must be a whole number from ${lo} to ${hi}`);
       out[k] = v as number;
       continue;
