@@ -26,6 +26,11 @@ export class TokenLimitError extends Error {
   }
 }
 
+/** `addToken` guard refused the insert (parent gone or answering access changed), not the token limit. */
+export class TokenGuardError extends Error {
+  constructor() { super("token creation was refused: the parent token or the login's access changed; sign in again and retry"); }
+}
+
 const TOKEN_COLS = ["id", "login", "label", "kind", "can_answer", "can_agent", "can_run", "created_at", "last_used_at", "expires_at", "restricted"] as const;
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -383,7 +388,7 @@ export async function approveRunnerLogin(db: Db, approver: string, code: string,
     if (!r) return null;
     o.checkAddress(r);
     const token = await addToken(db, { login: approver, hash: r.secret_hash, label: o.label ?? r.label, kind: "runner", scopes: o.scopes, taskRunner: Number(r.want_runner) === 1, expiresAt: iso(o.nowMs + RUNNER_TOKEN_TTL) });
-    if (!token) throw new TokenLimitError("runner");
+    if (!token) throw (await listTokens(db, approver, "runner")).length >= TOKENS_PER_LOGIN.runner ? new TokenLimitError("runner") : new TokenGuardError();
     await q.run(q.k.updateTable("runner_logins").set({ state: "approved", login: approver, token_id: token.id }).where("id", "=", r.id));
     return { token, machine: r.machine, ip: r.ip };
   });

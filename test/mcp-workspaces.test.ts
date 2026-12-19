@@ -634,7 +634,7 @@ test("maintainers have the workspaces permission by default; turning it off clos
   await addLogin(w.db, OPERATOR, "maint", "maintainer", null);
   await addLogin(w.db, OPERATOR, "viewer1", "viewer", null);
   const may = async (login: string) => {
-    const caller = await loadToken(w.db, (await createToken(w.db, login, "t", { canAnswer: true })).token);
+    const caller = await loadToken(w.db, (await createToken(w.db, login, "t", { canAnswer: login !== "viewer1" })).token);
     assert.ok(caller && !isRestricted(caller), "a connector token loads as an MCP caller");
     return caller.mayUseWorkspaces;
   };

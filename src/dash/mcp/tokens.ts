@@ -91,7 +91,12 @@ async function insert(db: Db, login: string, hash: string, label: string | null,
     if (added && machine) await runners.addHelper(db, { tokenId: Number(added.id), login, machine: JSON.parse(machine) as runners.Machine, helperVersion });
     return added;
   });
-  if (!row) throw new HttpError(409, kind === "runner" ? `you have ${RUNNERS_PER_LOGIN} Task Runners; remove one first` : `you have ${MCP_TOKENS_PER_LOGIN} tokens; revoke one first`);
+  if (!row) {
+    const live = (await listTokens(db, login, kind)).length;
+    const limit = kind === "runner" ? RUNNERS_PER_LOGIN : MCP_TOKENS_PER_LOGIN;
+    if (live >= limit) throw new HttpError(409, kind === "runner" ? `you have ${RUNNERS_PER_LOGIN} Task Runners; remove one first` : `you have ${MCP_TOKENS_PER_LOGIN} tokens; revoke one first`);
+    throw new HttpError(409, "token creation was refused: the parent token or the login's access changed; sign in again and retry");
+  }
   return toRow(row);
 }
 

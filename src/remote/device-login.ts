@@ -11,7 +11,7 @@ import { sha256hex } from "../dash/server/crypto.ts";
 import { HttpError } from "../dash/server/util.ts";
 import type { LoginPollReply, LoginStart, LoginStartReply, LoginState, Machine, PendingRunnerLogin } from "./protocol.ts";
 import type { Db } from "../db/index.ts";
-import { addRunnerLogin, approveRunnerLogin, approveRunnerLoginRestricted, credentialInUse, denyRunnerLogin, listPendingLoginIps, loadPendingLogin, LoginNotPendingError, pollRunnerLogin, TokenLimitError, type RestrictedHeld } from "../data/access/index.ts";
+import { addRunnerLogin, approveRunnerLogin, approveRunnerLoginRestricted, credentialInUse, denyRunnerLogin, listPendingLoginIps, loadPendingLogin, LoginNotPendingError, pollRunnerLogin, TokenGuardError, TokenLimitError, type RestrictedHeld } from "../data/access/index.ts";
 import { addHelper } from "../data/runners/index.ts";
 import { runnerConnectConfigured } from "../data/discord/index.ts";
 
@@ -152,7 +152,7 @@ export async function approveLogin(db: Db, login: string, code: string, rawLabel
         },
       });
     } catch (e) {
-      if (e instanceof TokenLimitError) throw new HttpError(409, e.message);
+      if (e instanceof TokenLimitError || e instanceof TokenGuardError) throw new HttpError(409, e.message);
       throw e;
     }
     if (!res) return null;
