@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { handleMcp, type McpEnv } from "../src/dash/mcp/index.ts";
-import { createToken, listTokens } from "../src/dash/mcp/tokens.ts";
+import { createToken, listTokens, revokeToken } from "../src/dash/mcp/tokens.ts";
 import { connectDb } from "./helpers/raw-db.ts";
 import { SCRATCH } from "./scratch.ts";
 
@@ -72,4 +72,15 @@ test("expires_in_days chooses a lifetime up to six months and refuses more", asy
   const long = (await listTokens(db, "mia", "connector")).find((t) => t.label === "long")!;
   assert.ok(Date.parse(long.expiresAt) > Date.now() + 181 * day && Date.parse(long.expiresAt) <= Date.now() + 182 * day);
   for (const bad of [0, 183, 1.5]) assert.equal((await call(env(true), "create_token", { label: "bad", expires_in_days: bad })).result.isError, true, `expires_in_days ${bad} refused`);
+});
+
+test("a child of a revoked parent and an answering token for a demoted login are refused at insert", async () => {
+  const parent = await createToken(db, "rex", "parent", { canAnswer: true });
+  assert.equal(await revokeToken(db, "rex", parent.row.id, "connector"), true);
+  await assert.rejects(createToken(db, "rex", "orphan", { canAnswer: true, parent: { id: parent.row.id, expiresAt: parent.row.expiresAt } }));
+  assert.deepEqual(await listTokens(db, "rex", "connector"), []);
+
+  await db.run(db.k.insertInto("access").values({ login: "demoted", role: "viewer" }));
+  await assert.rejects(createToken(db, "demoted", "answer", { canAnswer: true }));
+  assert.deepEqual(await listTokens(db, "demoted", "connector"), []);
 });

@@ -3,6 +3,7 @@ import type { Db } from "../../db/index.ts";
 import * as kx from "../../db/kx.ts";
 import { queryDb } from "../../db/query-db.ts";
 import { retryRows } from "../../db/rows.ts";
+import { roleLiveExpr } from "./fragments.ts";
 import { roleLive } from "./permissions.ts";
 import type { Login, LoginState, McpCaller, McpTokenRow, NewRunnerLogin, NewToken, Role, RunnerLoginRow, RunnerTokenRow, TokenScopes } from "./types.ts";
 
@@ -42,7 +43,12 @@ export async function listAllTokens(db: Db): Promise<(McpTokenRow & { login: str
     .orderBy(kx.nocase(db, "login")).orderBy("created_at", "desc").orderBy("id", "desc"));
 }
 
-/** Guarded insert (at most TOKENS_PER_LOGIN live tokens per login and kind) in one statement; null is the 409. */
+/**
+ * Guarded insert in one statement; null is the 409. Guards: at most TOKENS_PER_LOGIN live tokens per login and kind; a
+ * child only while its parent is still live (a revocation that already deleted the descendants cannot be outrun); an
+ * answering token only while no access row says the login was demoted to viewer or its role stopped counting (a
+ * demotion's cleanup cannot be outrun either). No access row at all (server CLI, tests) does not block.
+ */
 export async function addToken(db: Db, row: NewToken): Promise<McpTokenRow | null> {
   const q = queryDb(db);
   const k = q.k as any;
@@ -56,9 +62,17 @@ export async function addToken(db: Db, row: NewToken): Promise<McpTokenRow | nul
   const types = { login: "citext", token_hash: "text", label: "text", kind: "text", can_answer: "bigint", can_agent: "bigint", can_run: "bigint", created_at: "text", expires_at: "text", parent_id: "bigint", task_runner: "bigint" } as const;
   const names = Object.keys(types);
   const inserted = await q.get(k.insertInto("mcp_tokens").columns(names)
-    .expression((eb: any) => eb.selectFrom(kx.valuesTable(db, [values], types, "v")).select(names.map((n) => `v.${n}`))
-      .where((w: any) => w(w.selectFrom("mcp_tokens as t").select(w.fn.countAll().as("n"))
-        .where("t.login", "=", row.login).where("t.kind", "=", row.kind).where("t.expires_at", ">", now), "<", limitOf(row.kind))))
+    .expression((eb: any) => {
+      let s = eb.selectFrom(kx.valuesTable(db, [values], types, "v")).select(names.map((n) => `v.${n}`))
+        .where((w: any) => w(w.selectFrom("mcp_tokens as t").select(w.fn.countAll().as("n"))
+          .where("t.login", "=", row.login).where("t.kind", "=", row.kind).where("t.expires_at", ">", now), "<", limitOf(row.kind)));
+      if (row.parentId != null) s = s.where((w: any) => w.exists(w.selectFrom("mcp_tokens as p").select(w.lit(1).as("one"))
+        .where("p.id", "=", row.parentId).where((x: any) => kx.ciEq(db, "p.login", x.val(row.login))).where("p.expires_at", ">", now).where("p.restricted", "=", 0)));
+      if (row.scopes.canAnswer) s = s.where((w: any) => w.not(w.exists(w.selectFrom("access as a").select(w.lit(1).as("one"))
+        .where((x: any) => kx.ciEq(db, "a.login", x.val(row.login)))
+        .where((x: any) => x.or([x("a.role", "=", "viewer"), x.not(roleLiveExpr(x, "a", Date.now()))])))));
+      return s;
+    })
     .returning(TOKEN_COLS)) as McpTokenRow | undefined;
   return inserted ?? null;
 }
