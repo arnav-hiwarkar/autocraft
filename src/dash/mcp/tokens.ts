@@ -12,8 +12,10 @@ import * as runners from "../../data/runners/index.ts";
 
 const DAY = 86_400_000;
 export const MCP_TOKEN_TTL = 90 * DAY;
-/** A connector token that may send commands lasts as long as an operator's dashboard session at most (OPERATOR_SESSION_MAX). */
-export const MCP_ANSWER_TOKEN_TTL = 7 * DAY;
+/** A connector token that may send commands lasts two weeks by default. */
+export const MCP_ANSWER_TOKEN_TTL = 14 * DAY;
+/** The longest a connector token may be made to last: about six months. */
+export const MCP_TOKEN_MAX_TTL_DAYS = 182;
 /** A Task Runner credential lasts this long after its last use, whatever its scopes. */
 export const RUNNER_TOKEN_TTL = 90 * DAY;
 /** Live Connector tokens per login. */
@@ -72,8 +74,15 @@ export type Scopes = { agent: boolean; answer: boolean };
 /** The token that makes another: its id and expiry cap the new token's. */
 export type TokenParent = { id: number; expiresAt: string };
 
-async function insert(db: Db, login: string, hash: string, label: string | null, kind: TokenKind, scopes: Scopes, machine: string | null, helperVersion: string | null = null, parent: TokenParent | null = null): Promise<McpTokenRow> {
-  const ttl = kind === "runner" ? RUNNER_TOKEN_TTL : scopes.answer ? MCP_ANSWER_TOKEN_TTL : MCP_TOKEN_TTL;
+/** A chosen connector-token lifetime in days: a whole number from 1 to MCP_TOKEN_MAX_TTL_DAYS; undefined keeps the default. */
+export function cleanExpiresInDays(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Number.isInteger(raw) || (raw as number) < 1 || (raw as number) > MCP_TOKEN_MAX_TTL_DAYS) throw new HttpError(400, `expiresInDays must be a whole number from 1 to ${MCP_TOKEN_MAX_TTL_DAYS}`);
+  return raw as number;
+}
+
+async function insert(db: Db, login: string, hash: string, label: string | null, kind: TokenKind, scopes: Scopes, machine: string | null, helperVersion: string | null = null, parent: TokenParent | null = null, expiresInDays?: number): Promise<McpTokenRow> {
+  const ttl = kind === "runner" ? RUNNER_TOKEN_TTL : expiresInDays !== undefined ? expiresInDays * DAY : scopes.answer ? MCP_ANSWER_TOKEN_TTL : MCP_TOKEN_TTL;
   // A token made by another token never outlives it.
   const ends = Math.min(Date.now() + ttl, parent ? Date.parse(parent.expiresAt) : Infinity);
   const row = await db.write(async () => {
@@ -91,10 +100,10 @@ async function insert(db: Db, login: string, hash: string, label: string | null,
  * a runner credential made here (server CLI, tests, benchmarks) skips the device login. The caller checks who may make an
  * answering credential. `canAgent` applies to runners only.
  */
-export async function createToken(db: Db, login: string, rawLabel: unknown, opts: { kind?: TokenKind; canAnswer?: boolean; canAgent?: boolean; parent?: TokenParent } = {}): Promise<{ token: string; row: McpTokenRow }> {
+export async function createToken(db: Db, login: string, rawLabel: unknown, opts: { kind?: TokenKind; canAnswer?: boolean; canAgent?: boolean; parent?: TokenParent; expiresInDays?: number } = {}): Promise<{ token: string; row: McpTokenRow }> {
   const kind = opts.kind ?? "connector";
   const token = `${kind === "runner" ? RUNNER_TOKEN_PREFIX : MCP_TOKEN_PREFIX}${randomToken(32)}`;
-  return { token, row: await insert(db, login, sha256hex(token), cleanLabel(rawLabel), kind, { agent: opts.canAgent === true, answer: opts.canAnswer === true }, null, null, opts.parent ?? null) };
+  return { token, row: await insert(db, login, sha256hex(token), cleanLabel(rawLabel), kind, { agent: opts.canAgent === true, answer: opts.canAnswer === true }, null, null, opts.parent ?? null, cleanExpiresInDays(opts.expiresInDays)) };
 }
 
 /** The runner credential a device login approved: the runner holds the value, only `hash` arrives here. `machine` is its JSON. */

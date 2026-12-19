@@ -7,6 +7,7 @@ import { Badge } from "../../ui/atoms/Badge";
 import { Button } from "../../ui/atoms/Button";
 import { ErrorLine } from "../../ui/atoms/ErrorLine";
 import { Input } from "../../ui/atoms/Input";
+import { Select } from "../../ui/atoms/Select";
 import { Switch } from "../../ui/atoms/Switch";
 import { TimeAgo } from "../../ui/atoms/TimeAgo";
 import { Block } from "../../ui/molecules/Block";
@@ -41,6 +42,7 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
   const [form, setForm] = useState(false);
   const [label, setLabel] = useState("");
   const [answer, setAnswer] = useState(false);
+  const [expiresInDays, setExpiresInDays] = useState(14);
   const [made, setMade] = useState<{ id: number; token: string } | null>(null);
   const url = `${location.origin}${data?.path ?? "/mcp"}`;
   const tokens = data?.tokens.filter((x) => x.kind === "connector") ?? [];
@@ -52,10 +54,11 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
     setForm(false);
     setLabel("");
     setAnswer(false);
+    setExpiresInDays(14);
   };
   const create = () =>
     void write.run("create", async () => {
-      const r = await api.mcp.create(label, staff && !!data?.answering && answer);
+      const r = await api.mcp.create(label, staff && !!data?.answering && answer, expiresInDays);
       setMade({ id: r.id, token: r.token });
       close();
     });
@@ -91,6 +94,15 @@ export function AgentAccess({ user }: Pick<ViewProps, "user">) {
               {t(ANSWER)}
             </span>
           )}
+          <label className="flex items-center gap-2 text-sm text-ink/80">
+            {t("Expires in")}
+            <Select aria-label={t("Token expiry")} value={expiresInDays} onChange={(e) => setExpiresInDays(Number(e.target.value))}>
+              <option value={14}>{t("2 weeks")}</option>
+              <option value={30}>{t("30 days")}</option>
+              <option value={90}>{t("90 days")}</option>
+              <option value={182}>{t("6 months")}</option>
+            </Select>
+          </label>
           <span className="flex gap-2 max-sm:ml-auto">
             <Button type="button" variant="ghost" onClick={close}>
               {t("Cancel")}
@@ -160,7 +172,7 @@ function Snippets({ url, token }: { url: string; token: string }) {
   );
 }
 
-/** An agent token: whether it sends commands is fixed when it is made (a token that does lasts 7 days). */
+/** An agent token: whether it sends commands and how long it lasts are fixed when it is made. */
 function TokenRow({ token: x, fresh, write }: { token: McpToken; fresh: boolean; write: ReturnType<typeof useWrite> }) {
   const api = useApi();
   return (

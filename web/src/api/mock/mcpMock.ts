@@ -158,12 +158,12 @@ export function createMcpMock(me: User, changed: () => void): Pick<Api, "mcp" | 
     },
     mcp: {
       tokens: () => wait(list()),
-      async create(label, answer = false) {
+      async create(label, answer = false, expiresInDays) {
         if (me.role === "viewer") throw new Error("viewers cannot make agent tokens");
         if (answer && !settles) throw new Error("only operators and maintainers make tokens that send commands");
         if (tokens.length >= 5) throw new Error("you have 5 connector tokens; revoke one first");
         const id = next++;
-        tokens = [{ id, label: label.trim() || null, kind: "connector", canAnswer: answer, canRun: false, createdAt: new Date(NOW).toISOString(), lastUsedAt: null, expiresAt: new Date(NOW + (answer ? 7 : 90) * DAY).toISOString() }, ...tokens];
+        tokens = [{ id, label: label.trim() || null, kind: "connector", canAnswer: answer, canRun: false, createdAt: new Date(NOW).toISOString(), lastUsedAt: null, expiresAt: new Date(NOW + (expiresInDays ?? (answer ? 14 : 90)) * DAY).toISOString() }, ...tokens];
         changed();
         return wait({ ...list(), id, token: `acmcp_mock${id}${"x".repeat(36)}` });
       },

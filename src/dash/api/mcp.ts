@@ -1,12 +1,13 @@
 // The signed-in user's own MCP Connector tokens (src/dash/mcp/). Maintainers and operators make them (a viewer writes
 // nothing, this included). A token acts with its login's current role, read on every call, so a token whose login became a
 // viewer only reads; anyone may list and revoke their own. Only an operator or a maintainer
-// makes a command token (`answer: true`): its agent may also send commands as its user, and it lasts 7 days.
+// makes a command token (`answer: true`): its agent may also send commands as its user, and it lasts 14 days by default
+// (`expiresInDays` chooses 1 to 182 days for either kind).
 // Task Runner credentials come from a device login instead (runners.ts).
 import { isAddedStaff } from "./staff.ts";
 import type { McpTokenCreated, McpTokens } from "../../../web/src/api/types.ts";
 import { audit } from "../audit.ts";
-import { createToken, listTokens, MCP_TOKENS_PER_LOGIN, revokeToken, type TokenParent } from "../mcp/tokens.ts";
+import { cleanExpiresInDays, createToken, listTokens, MCP_TOKENS_PER_LOGIN, revokeToken, type TokenParent } from "../mcp/tokens.ts";
 import { HttpError } from "../server/util.ts";
 import type { Req } from "../types.ts";
 import type { Db } from "../../db/index.ts";
@@ -28,8 +29,9 @@ export async function create(db: Db, req: Req, parent?: TokenParent): Promise<Mc
   if (b.answer !== undefined && typeof b.answer !== "boolean") throw new HttpError(400, "answer must be true or false");
   if (b.run === true) throw new HttpError(400, "a Task Runner gets its credential with `autocraft login`, approved on the Connect page");
   if (b.answer === true && req.user.role !== "operator" && req.user.role !== "maintainer") throw new HttpError(403, "only operators and maintainers make tokens that send commands");
-  const { token, row } = await createToken(db, req.user.login, b.label, { canAnswer: b.answer === true, ...(parent && { parent }) });
-  await audit(db, req.user.login, "mcp-token-create", req.user.login, { id: row.id, label: row.label ?? undefined, ...(row.canAnswer ? { canAnswer: true } : {}), ...(parent ? { parentId: parent.id } : {}) });
+  const expiresInDays = cleanExpiresInDays(b.expiresInDays);
+  const { token, row } = await createToken(db, req.user.login, b.label, { canAnswer: b.answer === true, ...(expiresInDays !== undefined && { expiresInDays }), ...(parent && { parent }) });
+  await audit(db, req.user.login, "mcp-token-create", req.user.login, { id: row.id, label: row.label ?? undefined, ...(row.canAnswer ? { canAnswer: true } : {}), ...(expiresInDays !== undefined ? { expiresInDays } : {}), ...(parent ? { parentId: parent.id } : {}) });
   return { ...await tokens(db, req), token, id: row.id };
 }
 

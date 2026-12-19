@@ -170,8 +170,8 @@ export interface Api {
   /** The signed-in user's own MCP Connector tokens: maintainers and operators make them; anyone lists and revokes their own. */
   mcp: {
     tokens(): Promise<McpTokens>;
-    /** `answer`: the token's agent may also send commands, and it lasts 7 days. */
-    create(label: string, answer?: boolean): Promise<McpTokenCreated>;
+    /** `answer`: the token's agent may also send commands. `expiresInDays`: 1 to 182 (default 14 answering, 90 read-only). */
+    create(label: string, answer?: boolean, expiresInDays?: number): Promise<McpTokenCreated>;
     revoke(id: number): Promise<McpTokens>;
   };
   /** The signed-in user's Task Runners in the user-local inference mode, and the device logins they approve. */

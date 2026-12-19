@@ -1,5 +1,5 @@
 // create_token never makes a token that may do more than the credential asking: only a Connector token makes one, a read-only
-// one makes read-only tokens only, and no token outlives 90 days. The token it makes is listed and can be revoked.
+// one makes read-only tokens only, and no token outlives 182 days. The token it makes is listed and can be revoked.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -29,8 +29,10 @@ test("a Task Runner credential makes no token; a read-only token makes only read
   assert.equal((await call(env(true), "create_token", { label: "agent", answer: true })).result.isError, undefined);
   const made = await listTokens(db, "mia", "connector");
   assert.deepEqual(made.map((t) => t.canAnswer).sort(), [false, true]);
-  const latest = Date.now() + 90 * 24 * 3600_000;
-  assert.ok(made.every((t) => Date.parse(t.expiresAt) <= latest), "a token outlives 90 days");
+  const day = 24 * 3600_000;
+  const readMade = made.find((t) => !t.canAnswer)!, answerMade = made.find((t) => t.canAnswer)!;
+  assert.ok(Date.parse(readMade.expiresAt) > Date.now() + 89 * day && Date.parse(readMade.expiresAt) <= Date.now() + 90 * day, "read-only default is 90 days");
+  assert.ok(Date.parse(answerMade.expiresAt) > Date.now() + 13 * day && Date.parse(answerMade.expiresAt) <= Date.now() + 14 * day, "command default is 14 days");
 
   const id = made.find((t) => !t.canAnswer)!.id;
   assert.equal((await call(env(true), "revoke_token", { id })).result.isError, undefined);
@@ -62,4 +64,12 @@ test("revoke_token is listed and allowed only to a credential that sends command
   assert.ok(!(await listed(false)).includes("revoke_token"));
   assert.ok((await listed(true)).includes("revoke_token"));
   assert.equal((await call(env(false), "revoke_token", { id: 1 })).result.isError, true);
+});
+
+test("expires_in_days chooses a lifetime up to six months and refuses more", async () => {
+  const day = 24 * 3600_000;
+  assert.equal((await call(env(true), "create_token", { label: "long", answer: true, expires_in_days: 182 })).result.isError, undefined);
+  const long = (await listTokens(db, "mia", "connector")).find((t) => t.label === "long")!;
+  assert.ok(Date.parse(long.expiresAt) > Date.now() + 181 * day && Date.parse(long.expiresAt) <= Date.now() + 182 * day);
+  for (const bad of [0, 183, 1.5]) assert.equal((await call(env(true), "create_token", { label: "bad", expires_in_days: bad })).result.isError, true, `expires_in_days ${bad} refused`);
 });

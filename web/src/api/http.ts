@@ -161,7 +161,7 @@ export function createHttpApi(): Api {
     },
     mcp: {
       tokens: () => get("/api/mcp/tokens"),
-      create: (label, answer = false) => post("/api/mcp/tokens", { label, answer }),
+      create: (label, answer = false, expiresInDays) => post("/api/mcp/tokens", { label, answer, ...(expiresInDays !== undefined && { expiresInDays }) }),
       revoke: (id) => post("/api/mcp/tokens/revoke", { id }),
     },
     runners: {
