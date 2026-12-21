@@ -1,14 +1,16 @@
 -- Mirror tables: written only by `autocraft-server sync`, overwritten from GitHub.
 
 CREATE TABLE IF NOT EXISTS repos (
-  name TEXT PRIMARY KEY,              -- "photocraft"; unique across owners
+  name TEXT PRIMARY KEY,              -- the key: "photocraft", or "acme+photocraft" beside another owner's (newKeys)
   owner TEXT NOT NULL,                -- GitHub org or user; every row names one
   visibility TEXT,
   default_branch TEXT,
   open_prs INTEGER,
   open_issues INTEGER,
   synced_at TEXT,                     -- ISO time of the last finished sync
-  high_water TEXT                     -- max updatedAt seen; incremental syncs stop below it
+  high_water TEXT,                    -- max updatedAt seen; incremental syncs stop below it
+  github_id INTEGER,                  -- GitHub's databaseId: the repo's identity across renames and transfers; NULL until a sync reads it
+  gh_name TEXT                        -- the repo's current name on GitHub; NULL when it is `name`
 );
 
 CREATE TABLE IF NOT EXISTS items (
@@ -440,7 +442,7 @@ CREATE TABLE IF NOT EXISTS discord_events (
 );
 CREATE INDEX IF NOT EXISTS discord_events_at ON discord_events (at);
 -- Public repos of any owner the Discord issue bot files into without tracking them: no sync, no pipeline, no search.
--- A name here is never a tracked repo or a `repos` row of another owner (repo names are unique across owners).
+-- A name here is never a tracked repo's key: the bot's select names tracked repos by key and these by name.
 CREATE TABLE IF NOT EXISTS discord_filing_repos (
   name TEXT PRIMARY KEY,
   owner TEXT NOT NULL,
@@ -1292,9 +1294,18 @@ CREATE TABLE IF NOT EXISTS workspaces (
   warm_commit TEXT,                   -- the warm version the target was copied from; null when it started cold
   fail_kind TEXT,                     -- failed: capacity (its pod was never scheduled: no node had room or the quota was used); null for any other failure
   toolchain TEXT NOT NULL DEFAULT 'rust-stable', -- the toolchain image the workspace was made with (src/build/toolchain-choice.ts); a repo whose toolchain changed gets a new workspace
-  sched_score REAL                    -- while requested: the scheduler's score of the workspace's task (src/sched/score.ts), for the workspace launcher; NULL: not scored
+  sched_score REAL,                   -- while requested: the scheduler's score of the workspace's task (src/sched/score.ts), for the workspace launcher; NULL: not scored
+  kubelet_moves INTEGER NOT NULL DEFAULT 0 -- starts moved off a node whose kubelet the API server could not reach (src/build/workspace-launch.ts unreachableReseat)
 );
 CREATE INDEX IF NOT EXISTS workspaces_env ON workspaces(env_id, state);
+-- Kubelets the cluster's API server could not reach (src/build/lost-nodes.ts), by node name or kubelet address: when the current
+-- spell began and the last failure. Any process whose exec or log read failed so writes it; the runner places pods by it. Rows
+-- whose last failure is older than KUBELET_UNREACHABLE_MS are deleted on the next write.
+CREATE TABLE IF NOT EXISTS kubelet_unreachable (
+  key TEXT PRIMARY KEY,
+  since TEXT NOT NULL,
+  last_at TEXT NOT NULL
+) WITHOUT ROWID;
 
 -- The agent build share (src/build/agent-build-slots.ts): one row per build pod a heavy command of an agent workspace (owner
 -- `agent:<login>`) asks for, waiting in line or granted a slot. Deleted when the command ends, when it never got its pod, and

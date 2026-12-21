@@ -37,7 +37,7 @@ let n = 0;
 const BOX_USER = JSON.stringify({ login: "box", id: 7, node_id: "U_box" });
 
 /**
- * A local bare repository standing in for GitHub's `storytold/app`, and an exec that sends the cache's pushes there. The gh CLI
+ * A local bare repository standing in for GitHub's `home-org/app`, and an exec that sends the cache's pushes there. The gh CLI
  * never runs: `gh api user` answers as the box account and any other gh call fails the test.
  */
 function remoteExec(remote: string): Exec {
@@ -50,7 +50,7 @@ function remoteExec(remote: string): Exec {
     for (let i = 0; i < args.length; i++) {
       // The cache's hardening forbids local transports; the stand-in remote is one.
       if (args[i] === "-c" && /^(protocol\.file\.allow|safe\.bareRepository)=/.test(args[i + 1] ?? "")) { i++; continue; }
-      out.push(args[i] === "https://github.com/storytold/app.git" ? remote : args[i]!);
+      out.push(args[i] === "https://github.com/home-org/app.git" ? remote : args[i]!);
     }
     return realExec(cmd, out, opts);
   };
@@ -72,7 +72,7 @@ async function world() {
   const who = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_COMMITTER_DATE: "1700000000 +0000", GIT_AUTHOR_DATE: "1700000000 +0000" };
   const commit = async (msg: string, ...parents: string[]) => (await git.must(["commit-tree", EMPTY_TREE, ...parents.flatMap((p) => ["-p", p]), "-m", msg], { env: who })).trim();
   const remoteMain = async () => (await realExec("git", ["--git-dir", remote, "rev-parse", "refs/heads/main"])).stdout.trim();
-  const pushMain = async (sha: string) => { const r = await exec("git", ["-c", `safe.bareRepository=explicit`, "push", "--quiet", "--force", "https://github.com/storytold/app.git", `${sha}:refs/heads/main`], { env: { GIT_DIR: git.dir } }); assert.equal(r.code, 0, r.stderr); };
+  const pushMain = async (sha: string) => { const r = await exec("git", ["-c", `safe.bareRepository=explicit`, "push", "--quiet", "--force", "https://github.com/home-org/app.git", `${sha}:refs/heads/main`], { env: { GIT_DIR: git.dir } }); assert.equal(r.code, 0, r.stderr); };
   return { db, dbPath: join(dir, "db.sqlite"), git, exec, commit, remoteMain, pushMain };
 }
 
@@ -118,7 +118,7 @@ function fakeCi() {
   const calls: { op: string; car: number }[] = [];
   let next = 900;
   const ci: CarCi = {
-    start: async (car) => { calls.push({ op: "start", car: car.id }); next++; return { ok: true, pr: { number: next, url: `https://github.com/storytold/app/pull/${next}` }, fork: "storytold/app", at: T0 }; },
+    start: async (car) => { calls.push({ op: "start", car: car.id }); next++; return { ok: true, pr: { number: next, url: `https://github.com/home-org/app/pull/${next}` }, fork: "home-org/app", at: T0 }; },
     read: async () => { throw new Error("not read here"); },
     failing: async () => [],
     rerunFailed: async () => "started" as const,
@@ -144,7 +144,7 @@ async function twoCars(w: W) {
     { repo: REPO, base: m0, tip: c1, below: null, root: m0, members: [{ number: 1, head: pr1, resolved: false }], state: "open" },
     { repo: REPO, base: c1, tip: c2, below: null, root: m0, members: [{ number: 2, head: pr2, resolved: false }], state: "open" },
   ], T0, "test");
-  await updateCars(w.db, REPO, [a!, b!].map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/storytold/app/pull/${901 + i}` }, fork: "storytold/app", prAt: T0 } })));
+  await updateCars(w.db, REPO, [a!, b!].map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/home-org/app/pull/${901 + i}` }, fork: "home-org/app", prAt: T0 } })));
   const waiting = await queue(w.db, [{ number: 1, head: pr1 }, { number: 2, head: pr2 }]);
   return { m0, c1, c2, cars: [a!, b!], waiting, heads: new Map([[1, pr1], [2, pr2]]) };
 }
@@ -496,7 +496,7 @@ test("a held PR leaves its built car on the next pass: the car and those above a
   const start = ci.start;
   ci.start = async (car) => {
     const i = cars.findIndex((c) => c.branch === car.branch);
-    return i < 0 ? await start(car) : { ok: true, pr: { number: 901 + i, url: `https://github.com/storytold/app/pull/${901 + i}` }, fork: "storytold/app", at: T0 };
+    return i < 0 ? await start(car) : { ok: true, pr: { number: 901 + i, url: `https://github.com/home-org/app/pull/${901 + i}` }, fork: "home-org/app", at: T0 };
   };
   const events: MergeEvent[] = [];
   const built: BuildInput[] = [];
@@ -541,7 +541,7 @@ async function leftAboveRed(failedAt: string, below: "running" | "ended" = "runn
     { repo: REPO, base: c1, tip: c2, below: null, root: m0, members: [{ number: 2, head: pr2, resolved: false }], state: "open", ...(moved !== "no" && { moved: true }) },
     { repo: REPO, base: c2, tip: c3, below: null, root: m0, members: [{ number: 3, head: pr3, resolved: false }, { number: 4, head: pr4, resolved: false }], state: "open" },
   ], T0, "test");
-  await updateCars(w.db, REPO, [a!, b!, c!].map((x, i) => ({ id: x.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/storytold/app/pull/${901 + i}` }, fork: "storytold/app", prAt: T0 } })));
+  await updateCars(w.db, REPO, [a!, b!, c!].map((x, i) => ({ id: x.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/home-org/app/pull/${901 + i}` }, fork: "home-org/app", prAt: T0 } })));
   await updateCars(w.db, REPO, [{ id: b!.id, at: T0, set: { firstFailedAt: moved === "running" ? null : failedAt, summary: "its CI failed; it waits for the car below, whose CI still runs" } }]);
   if (below === "ended") await updateCars(w.db, REPO, [{ id: a!.id, at: T0, set: { firstFailedAt: T0 } }]);
   const waiting = await queue(w.db, [{ number: 1, head: pr1 }, { number: 2, head: pr2 }, { number: 3, head: pr3 }, { number: 4, head: pr4 }, { number: 5, head: pr5 }]);
@@ -685,7 +685,7 @@ test("a member paused after planning holds back only its car while a lower green
     { repo: REPO, base: c1, tip: c2, below: null, root: m0, members: [{ number: 2, head: pr2, resolved: false }], state: "open" },
     { repo: REPO, base: c2, tip: c3, below: null, root: m0, members: [{ number: 3, head: pr3, resolved: false }], state: "open" },
   ], T0, "test");
-  await updateCars(w.db, REPO, cars.map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/storytold/app/pull/${901 + i}` }, fork: "storytold/app", prAt: T0 } })));
+  await updateCars(w.db, REPO, cars.map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/home-org/app/pull/${901 + i}` }, fork: "home-org/app", prAt: T0 } })));
   const waiting = await queue(w.db, [{ number: 1, head: pr1 }, { number: 2, head: pr2 }, { number: 3, head: pr3 }]);
   const heads = new Map([[1, pr1], [2, pr2], [3, pr3]]);
 
@@ -824,7 +824,7 @@ async function movedTrain(w: W) {
     { repo: REPO, base: ca, tip: cb, below: null, root: m0, members: [member(3)], state: "open" },
     { repo: REPO, base: cb, tip: cm, below: null, root: m0, members: [member(4), member(5)], state: "checking", parentId: red!.id, moved: true, fixAt: T0, fixTask: task.id, summary },
   ], T0, "test");
-  await updateCars(w.db, REPO, [a!, b!].map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/storytold/app/pull/${901 + i}` }, fork: "storytold/app", prAt: T0 } })));
+  await updateCars(w.db, REPO, [a!, b!].map((c, i) => ({ id: c.id, at: T0, set: { pr: { number: 901 + i, url: `https://github.com/home-org/app/pull/${901 + i}` }, fork: "home-org/app", prAt: T0 } })));
   const waiting = await queue(w.db, [1, 2, 3, 4].map((i) => ({ number: i, head: h(i) })));
   return { m0, cars: [a!, b!, m!], waiting, heads, task, summary };
 }
@@ -892,7 +892,7 @@ test("a PR that left a car below a moved car whose triage ended, or that ran and
       // The moved car ran and failed: its triage was asked for itself, and the cars above it are paused for it.
       await moveTask(w.db, task.id, ["queued"], { state: "done", at: T0, outcome: "replied" });
       const own = await insertTask(w.db, { item: { repo: REPO, number: 5 }, kind: "ci-fix", scope: null, pushes: true, instruction: null, trigger: { carFix: { car: m.id, tip: m.tip, base: m.base, prs: [4, 5] } }, requestedBy: null, headAtStart: heads.get(5)! }, T0);
-      await updateCars(w.db, REPO, [{ id: m.id, at: T0, set: { state: "open", fixTask: own.id, pr: { number: 903, url: "https://github.com/storytold/app/pull/903" }, fork: "storytold/app", prAt: T0 } }]);
+      await updateCars(w.db, REPO, [{ id: m.id, at: T0, set: { state: "open", fixTask: own.id, pr: { number: 903, url: "https://github.com/home-org/app/pull/903" }, fork: "home-org/app", prAt: T0 } }]);
     }
     await hold(w.db, 1);
     const { ci, calls } = fakeCi();
@@ -1507,4 +1507,51 @@ test("a merge pause started during a split keeps the new car's summary intact wh
   assert.deepEqual(row, { state: "checking", summary: "rebuilt after #2 was ejected" }, "keeps the split reason without appending a start failure");
   assert.deepEqual(events.filter((e) => e.kind === "joined-car").map((e) => e.item.number), [1]);
   await w.db.close();
+});
+
+test("an outside push keeps the cars that still merge and lands them with a merge commit, unless the repo requires up-to-date branches", async () => {
+  for (const strict of [false, true]) {
+    const w = await world();
+    const { m0, c2, cars, waiting, heads } = await twoCars(w);
+    const outside = await w.commit("someone else's push", m0);
+    await w.pushMain(outside);
+    // The pushes to the default branch, as git sends them.
+    const pushes: string[][] = [];
+    const exec: Exec = async (cmd, args, opts) => {
+      if (cmd === "git" && args.includes("push") && args.some((a) => a.endsWith(":refs/heads/main"))) pushes.push(args);
+      return w.exec(cmd, args, opts);
+    };
+    const { ci, calls } = fakeCi();
+    const old = new Set(cars.map((c) => c.id));
+    const green = { state: "green" as const, runs: [], first: null, at: T0, ended: true };
+    const build = async (_git: unknown, input: BuildInput) => {
+      const tip = await w.commit(`car on ${input.base.slice(0, 7)}`, input.base, ...input.prs.map((p) => p.head));
+      return { tip, merged: input.prs.map((p) => ({ number: p.number, head: p.head, commit: tip, resolved: false })), unresolved: [], later: [] };
+    };
+    const pass = (minutes: number) => trainPass(w.db, REPO, waiting, { log: () => {}, failure: { rebuild: { build: build as never, who: { name: "t", email: "t@example.com" } } } }, {
+      exec, querier: querier(heads) as never, afterLanding: querier(heads) as never, now: () => new Date(Date.parse(T0) + minutes * 60_000), root: dirname(w.git.dir), mainHead: () => w.remoteMain(),
+      ci: { ...ci, upToDate: async () => strict, read: async (car) => (old.has(car.id) ? green : { ...green, state: "pending" as const, ended: false }) },
+    });
+    const first = await pass(60);
+    if (!strict) {
+      const landed = await w.remoteMain();
+      assert.notEqual(landed, outside, "the green top car lands in the same pass, with no new run");
+      const parents = (await realExec("git", ["--git-dir", w.git.dir, "rev-list", "--parents", "-n", "1", landed])).stdout.trim().split(" ").slice(1);
+      assert.deepEqual(parents, [outside, c2], "a merge commit of the outside head and the car's tip");
+      assert.equal(pushes.length, 1);
+      assert.ok(pushes[0]!.includes(`--force-with-lease=refs/heads/main:${outside}`), "pushed with a lease on the head it merged onto");
+      assert.deepEqual(first.events.filter((e) => e.kind === "merged").map((e) => e.item.number).sort(), [1, 2]);
+      assert.ok(!calls.some((c) => c.op === "start"), "no car was rebuilt");
+      assert.deepEqual((await loadTrain(w.db, REPO)).main?.sha, landed);
+    } else {
+      assert.equal(await w.remoteMain(), outside, "nothing lands on the old head");
+      assert.ok(!first.events.some((e) => e.kind === "merged"));
+      await pass(60 + OUTSIDE_SETTLE_MAX_MS / 60_000);
+      const rows = await w.db.k.selectFrom("merge_batches").select(["id", "state", "rebuild_reason", "base_sha"]).orderBy("id").execute();
+      assert.ok(rows.filter((r) => old.has(r.id)).every((r) => r.state === "superseded" && r.rebuild_reason === "outside"), "once settled, the cars are rebuilt");
+      assert.ok(rows.filter((r) => !old.has(r.id)).some((r) => r.base_sha === outside), "on the new head");
+      assert.deepEqual(pushes, []);
+    }
+    await w.db.close();
+  }
 });

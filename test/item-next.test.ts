@@ -352,10 +352,10 @@ describe("next() on a pull request", () => {
 
     const human = decide(pr({ row: approved(), review: covered, merge: { ...pr().merge, humanRule: "human-review" } }));
     assert.ok(human.type === "ask" && human.ask.kind === "cannot");
-    // A repin-failed refusal stored before the rename to "landing queue" still asks, in the new name.
-    const oldRepin = { reason: "the merge train could not repin dep to 12345678 for its car: lockfile", canClear: false, at: NOW };
+    // A repin-failed refusal stored stored while the page was named "Landing queue" still asks, in the current name.
+    const oldRepin = { reason: "the landing queue could not repin dep to 12345678 for its car: lockfile", canClear: false, at: NOW };
     const repin = decide(pr({ row: approved(), review: covered, merge: { ...pr().merge, refused: oldRepin, humanRule: "repin-failed" } }));
-    assert.ok(repin.type === "ask" && repin.ask.kind === "cannot" && repin.ask.text.includes("landing queue could not repin dep") && !repin.ask.text.includes("merge train"));
+    assert.ok(repin.type === "ask" && repin.ask.kind === "cannot" && repin.ask.text.includes("merge train could not repin dep") && !repin.ask.text.includes("landing queue"));
 
     // Two failed tries of ci-fix at this head: a question, never a third try.
     const red = { ...pr().ci, state: "red" as const, failing: [{ id: "t1" }], noNewFailures: false as const };
@@ -1236,6 +1236,7 @@ describe("next() on a pull request", () => {
     const H = "a".repeat(40), UP = "b".repeat(40), MAIN = "c".repeat(40), H2 = "d".repeat(40);
     await db.script(`INSERT INTO tracked_repos (name, pipeline, fix_on, merge_on) VALUES ('app', 1, 1, 1), ('lib', 1, 1, 1);
       INSERT INTO repos (name, owner, visibility, default_branch) VALUES ('app', 'acme', 'public', 'main'), ('lib', 'acme', 'public', 'main');
+      INSERT INTO settings (key, value) VALUES ('home_owner', 'acme') ON CONFLICT (key) DO UPDATE SET value = excluded.value;
       INSERT INTO repo_deps (repo, upstream, sha, pins, read_at) VALUES ('app', 'lib', 'm1', '[]', '${NOW}'), ('lib', 'app', 'm2', '[]', '${NOW}');
       INSERT INTO main_ci (repo, head_sha, branch, state, failing, checks, committed_at, first_seen_at, state_changed_at, updated_at) VALUES ('lib', '${MAIN}', 'main', 'green', '[]', '[]', '${NOW}', '${NOW}', '${NOW}', '${NOW}');
       INSERT INTO items (repo, number, kind, state, head_oid, head_ref, head_repo, body) VALUES
@@ -1297,7 +1298,7 @@ describe("next() on a pull request", () => {
       DELETE FROM pr_files WHERE repo = 'app' AND number = 5;
       UPDATE items SET changed_files = NULL WHERE repo = 'app' AND number = 5`);
 
-    // The upstream merges with its commit on the default branch: no autorepin of the PR, the landing-queue car repins it.
+    // The upstream merges with its commit on the default branch: no autorepin of the PR, the merge-train car repins it.
     await db.script(`UPDATE items SET state = 'MERGED' WHERE repo = 'lib' AND number = 12`);
     assert.equal((await decideAt(app5)).type, "merge", "a merged upstream starts no autorepin for a pin on a commit");
     await db.script(`UPDATE items SET head_oid = '${"1".repeat(40)}' WHERE repo = 'app' AND number = 5`);
@@ -1670,7 +1671,7 @@ describe("next() on a pull request", () => {
     const { bodyRefs } = await import("../src/deps/links.ts");
     // The owner names in the text are checked against the repos' owners, which the test sets rather than taking from another test's database.
     const { loadOwners } = await import("../src/owners.ts");
-    loadOwners(() => ({ rows: [{ name: "app", owner: "acme" }, { name: "lib", owner: "acme" }], home: null }));
+    loadOwners(() => ({ rows: [{ name: "app", owner: "acme" }, { name: "lib", owner: "acme" }], home: "acme" }));
     const refs = (body: string) => bodyRefs(body, "app", ["app", "lib"]).map((k) => k.number);
     assert.deepEqual(refs("Needs acme/lib#13 and lib#14 first."), [13, 14]);
     assert.deepEqual(refs("<!-- depends on lib#1 -->\n> depends on lib#2\n```\ndepends on lib#3\n```\n`needs lib#4`\nThis depends heavily on lib#5.\nFixes #3"), []);

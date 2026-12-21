@@ -316,7 +316,7 @@ export type AccessWait = WaitBase<"access", { login: string; write: "merge" | "c
 /** `until` only for a limit, and always there (design I7): a switch or breaker pause carries no time. */
 export type PausedWait =
   | (WaitBase<"paused", { by: "limit"; step?: string }> & { ref: `limit:${string}`; until: string })
-  | (WaitBase<"paused", { by: "switch" | "breaker"; step?: string }> & { ref: Exclude<WaitRefs["paused"], `limit:${string}` | `dry-run:${string}` | `source-size:${string}` | `clone:${string}` | `packages:${string}`>; until?: never })
+  | (WaitBase<"paused", { by: "switch" | "breaker" | "disabled"; step?: string }> & { ref: Exclude<WaitRefs["paused"], `limit:${string}` | `dry-run:${string}` | `source-size:${string}` | `clone:${string}` | `packages:${string}`>; until?: never })
   /** A queued merge in a repo whose merge queue runs dry: the item stays queued and the pass records what it would do (MergeEvent `dry-run`). */
   | (WaitBase<"paused", { by: "dry-run"; step: "merge" }> & { ref: `dry-run:${string}`; until?: never })
   /**
@@ -694,7 +694,7 @@ export type MergeStarted = { head: string; at: string; call: MergeCall };
 /**
  * The last landing the mechanics refused (MergeEvent `refused`), or the train's finding that the head does not merge onto a car's
  * base (`needs-resolution`), as next() reads it (design 3.6). `retryAt`: the landing is tried again then, whatever else happens.
- * `main`: a refusal for CI, judged against the default branch as src/merge/ci-state.ts mainMark read it then. `conflict`: the head,
+ * `main`: the default branch head the landing was refused at; the refusal stops counting once a poll after it reads another head. `conflict`: the head,
  * or its conflict resolution `commit` (`Landing.resolution`; null for none), does not merge onto `conflict.main`, so the core makes
  * a resolution onto it. `batch`: the car whose landing was refused. `carFix`: car `batch` failed with no culprit in its log
  * (`needs-car-fix`), and the core starts its triage on the car's `tip`, whose clear fix is kept for the head onto `base`. `repin`: the
@@ -777,7 +777,7 @@ export type ItemRow = {
    */
   weightGiven?: boolean;
   parts: Part[];
-  /** Set by an `ask author`; cleared by the reducer when the author pushes or comments after it. */
+  /** Set by an `ask author`; cleared by the reducer when a head move AutoCraft did not make, or the author's comment, follows it. */
   authorAsk: AuthorAsk | null;
   /** A person's pushing tasks waiting behind the live pushing task (I10), oldest first; next() check 5 starts the first. */
   requests: TaskSpec[];
@@ -1003,10 +1003,13 @@ export type PodFacts = {
   readyAt?: string;
 };
 
-/** A switch, breaker or limit that covers a step of this item, as the paused wait it gives; `until` only for a limit (I7). */
+/**
+ * A switch, breaker or limit that covers a step of this item, as the paused wait it gives; `until` only for a limit (I7). `disabled`:
+ * the repo's AutoCraft Enabled switch is off (ref `switch:<repo>`), which no person's request passes.
+ */
 export type Pause =
   | { ref: `limit:${string}`; by: "limit"; step?: string; until: string }
-  | { ref: Exclude<WaitRefs["paused"], `limit:${string}` | `dry-run:${string}` | `source-size:${string}` | `clone:${string}` | `packages:${string}`>; by: "switch" | "breaker"; step?: string; until?: never };
+  | { ref: Exclude<WaitRefs["paused"], `limit:${string}` | `dry-run:${string}` | `source-size:${string}` | `clone:${string}` | `packages:${string}`>; by: "switch" | "breaker" | "disabled"; step?: string; until?: never };
 
 /**
  * CI at a head. `unread`: the checks reader has no reading at the head (no pr_checks row, or one for an older head), so whether
@@ -1636,6 +1639,7 @@ export type WithdrawEvent = { kind: "withdraw"; by: By; said: string; from: stri
  */
 export type ItemEvent = { item: ItemKey; at: string; key?: string } & (
   | { kind: "opened"; itemKind: ItemKind }
+  /** `pusher` is set only when a source records who pushed; it is null for AutoCraft's own pushes and for moves the mirror saw. */
   | { kind: "head-moved"; head: string; own: boolean; pusher: string | null }
   | { kind: "checks-changed"; head: string }
   /** The activity read stored the files of the PR's head (src/data/mirror/activity.ts): facts read from them are current. */
